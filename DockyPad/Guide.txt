@@ -1,0 +1,133 @@
+Cái này làm được, nhưng phải xài Core Animation + snapshot desktop → chứ không chỉ dùng SwiftUI đâu, vì SwiftUI animation đơn thuần sẽ bị khựng.
+
+Ý tưởng hoạt động của Launchpad thật
+
+Apple Launchpad chạy như vầy:
+
+Khi m nhấn F4 → macOS chụp ảnh desktop hiện tại (toàn bộ window + icon).
+
+Nó blur ảnh đó và dùng làm background layer.
+
+UI grid icon zoom từ nhỏ → to, đồng thời fade in.
+
+Khi đóng lại → đảo ngược animation.
+
+Nên m thấy nó mượt là vì tất cả background đã render sẵn, animation chỉ là layer transform, GPU lo hết → không lag.
+
+Cách làm clone mượt
+Bước 1. Chụp màn hình desktop
+
+Dùng API CGWindowListCreateImage để capture full desktop.
+
+import CoreGraphics
+import AppKit
+
+func captureDesktop() -> NSImage? {
+    let image = CGWindowListCreateImage(
+        CGRect.infinite,
+        .optionAll,
+        kCGNullWindowID,
+        [.bestResolution, .boundsIgnoreFraming]
+    )
+    return image != nil ? NSImage(cgImage: image!, size: .zero) : nil
+}
+
+Bước 2. Làm blur ảnh desktop
+
+Dùng Core Image Gaussian Blur để blur ảnh background.
+
+import CoreImage
+
+func blurImage(_ image: NSImage, radius: Double) -> NSImage {
+    guard let tiffData = image.tiffRepresentation,
+          let ciImage = CIImage(data: tiffData) else { return image }
+
+    let filter = CIFilter.gaussianBlur()
+    filter.inputImage = ciImage
+    filter.radius = Float(radius)
+
+    let context = CIContext()
+    if let output = filter.outputImage,
+       let cgImage = context.createCGImage(output, from: ciImage.extent) {
+        return NSImage(cgImage: cgImage, size: .zero)
+    }
+    return image
+}
+
+Bước 3. Tạo window fullscreen cho Launchpad
+
+Launchpad thật là một window full màn hình, không có title bar, kiểu overlay.
+Khi mở, window này hiển thị ảnh blur + grid icon.
+
+class LaunchpadWindow: NSWindow {
+    init() {
+        let screenSize = NSScreen.main!.frame
+        super.init(contentRect: screenSize,
+                   styleMask: [.borderless],
+                   backing: .buffered,
+                   defer: false)
+        self.isOpaque = false
+        self.backgroundColor = .clear
+        self.level = .mainMenu + 1 // Luôn nổi trên tất cả
+    }
+}
+
+Bước 4. Animation fade + zoom
+
+Dùng CALayer transform thay vì SwiftUI animation → GPU xử lý siêu mượt.
+
+func animateLaunchpad(open: Bool, view: NSView) {
+    let layer = view.layer!
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = open ? 0 : 1
+    fade.toValue = open ? 1 : 0
+    
+    let zoom = CABasicAnimation(keyPath: "transform.scale")
+    zoom.fromValue = open ? 1.2 : 1.0
+    zoom.toValue = open ? 1.0 : 1.2
+    
+    let group = CAAnimationGroup()
+    group.animations = [fade, zoom]
+    group.duration = 0.25
+    group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    
+    layer.add(group, forKey: "launchpadAnimation")
+    layer.opacity = open ? 1 : 0
+}
+
+
+Khi mở:
+
+animateLaunchpad(open: true, view: launchpadView)
+
+
+Khi đóng:
+
+animateLaunchpad(open: false, view: launchpadView)
+
+Bước 5. Gắn tất cả lại
+
+Quy trình hoàn chỉnh:
+
+Nhấn F4 → app chụp desktop.
+
+Blur ảnh → đặt làm background.
+
+Grid icon ẩn, opacity = 0.
+
+Gọi animation group: background fade in + grid zoom từ 1.2 → 1.0.
+
+Khi đóng → chạy animation ngược.
+
+Hiệu ứng y như Apple
+
+FPS cao: vì background chỉ là 1 ảnh blur, animation là layer transform → GPU lo hết, cực mượt.
+
+Không lag: icon grid chỉ hiện sau khi animation background hoàn tất.
+
+Nếu muốn cực giống, thêm "parallax" nhẹ khi m di chuột.
+
+Bonus: Shortcut mở
+
+Dùng MASShortcut
+ hoặc NSEvent.addGlobalMonitorForEvents để bắt phím F4 mở Launchpad clone.
