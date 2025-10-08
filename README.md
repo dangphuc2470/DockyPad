@@ -32,8 +32,8 @@ The app follows the same principles as Apple's Launchpad:
 ## Usage
 
 1. Build and run the app in Xcode
-2. Press **F4** to open the Launchpad
-3. Press **F4** again to close it
+2. Press **Option + Space** to open the Launchpad
+3. Press **Option + Space** again, or click on empty space to close it
 4. Or use the "Toggle Launchpad" button in the main window
 
 ### Page Navigation
